@@ -7,24 +7,47 @@ const day = offset => {
   return d.toLocaleDateString('en-CA', { timeZone: TZ });
 };
 
-const customers = ['C100', 'C200', 'C300', 'C400'];
-const offsets = [20, 15, 10, 7, 5, 3, 1, 0, -1, -2, -4, -5, -6, -7, -10, -15];
+// Repeatable random numbers (same sequence on every run)
+let seed = 42;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // 0 ... 1
+const between = (min, max) => min + Math.floor(rand() * (max - min + 1)); // whole number
+const pick = list => list[Math.floor(rand() * list.length)];
 
-const items = ['InvoiceNo,CompanyCode,Customer,ContractNo,Amount,Currency,NetDueDate,IsCleared'];
-offsets.forEach((off, i) => {
-  const c = customers[i % customers.length];
-  const amount = (5000 + i * 1375.5).toFixed(2);
-  items.push(`${90000001 + i},1000,${c},CT-${c},${amount},INR,${day(off)},false`);
-});
-items.push(`${90000101},1000,C100,CT-C100,9999.00,INR,${day(-3)},true`);
-
-const contacts = [
-  'Customer,CustomerName,ContactName,Email,Language',
-  'C100,Acme Logistics,Priya Sharma,mckr.1987+c100@gmail.com,EN',
-  'C200,Nordhafen GmbH,Jonas Weber,mckr.1987+c200@gmail.com,DE',
-  'C300,Deccan Traders,Ravi Kumar,mckr.1987+c300@gmail.com,HI',
-  'C400,Blue Coast Shipping,Maria Lopez,mckr.1987+c400@gmail.com,ES'
+// 20 customers with names and languages
+const names = [
+  'Acme Logistics', 'Nordhafen GmbH', 'Deccan Traders', 'Blue Coast Shipping', 'Harbor Freight Co',
+  'Rhein Cargo AG', 'Ganga Exports', 'Pacific Lines', 'Atlas Forwarding', 'Mumbai Port Supplies',
+  'Elbe Shipping', 'Sahyadri Agro', 'Iberia Maritime', 'Northstar Retail', 'Bengal Textiles',
+  'Alpine Machines', 'Coromandel Foods', 'Andes Trading', 'Kaveri Pharma', 'Baltic Containers'
 ];
+const languages = ['EN', 'DE', 'HI', 'ES'];
+const noEmail = ['C107', 'C113', 'C118'];            // contacts without email, to test the 422 rule
+
+const contacts = ['Customer,CustomerName,ContactName,Email,Language'];
+names.forEach((name, i) => {
+  const c = `C${100 + i}`;                           // C100 ... C119
+  const email = noEmail.includes(c) ? '' : `mckr.1987+${c.toLowerCase()}@gmail.com`;
+  contacts.push(`${c},${name},Contact ${c},${email},${languages[i % languages.length]}`);
+});
+
+// About 150 open invoices, spread over all due buckets
+const items = ['InvoiceNo,CompanyCode,Customer,ContractNo,Amount,Currency,NetDueDate,IsCleared'];
+let no = 90000001;
+names.forEach((_, i) => {
+  const c = `C${100 + i}`;
+  const count = between(5, 10);                      // each customer gets 5 to 10 invoices
+  for (let k = 0; k < count; k++) {
+    const offset = between(-60, 15);                 // 60 days overdue ... 15 days ahead
+    const amount = (between(500, 25000) + rand()).toFixed(2);
+    const currency = pick(['INR', 'INR', 'INR', 'EUR', 'USD']);   // mostly INR
+    items.push(`${no++},1000,${c},CT-${c}-${k + 1},${amount},${currency},${day(offset)},false`);
+  }
+});
+
+// A few cleared invoices, which must never appear in the apps
+for (let k = 0; k < 5; k++) {
+  items.push(`${90000901 + k},1000,${pick(['C100', 'C101', 'C102'])},CT-CLEARED-${k + 1},${between(1000, 9000)}.00,INR,${day(between(-20, -1))},true`);
+}
 
 mkdirSync('db/data', { recursive: true });
 writeFileSync('db/data/s4-OpenItems.csv', items.join('\n'));
